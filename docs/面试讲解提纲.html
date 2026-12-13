@@ -1,0 +1,10 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>项目讲解要点</title><style>body{font:16px/1.85 system-ui,"Microsoft YaHei",sans-serif;color:#243445;background:#eef2f6;margin:0}
+main{max-width:1050px;margin:32px auto;background:white;padding:40px 48px;border-top:6px solid #176b87}
+h1,h2{color:#12546c}h1{font-size:32px}h2{border-bottom:2px solid #dfe9ed;padding-top:24px}
+a{color:#176b87}nav{display:flex;gap:24px;flex-wrap:wrap;border-bottom:1px solid #dbe3e9;padding-bottom:16px}
+img{width:100%;height:auto}code{font-size:14px;background:#f1f5f8;padding:2px 4px}
+pre{background:#f1f5f8;padding:20px;overflow:auto;line-height:1.55}pre code{padding:0}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:10px;border:1px solid #dbe3e9;text-align:left}
+th{background:#edf4f7}.table{overflow:auto}li{margin:6px 0}
+@media(max-width:700px){main{padding:20px;margin:0}h1{font-size:26px}}
+@media print{body{background:white}main{margin:0;padding:0;border:0}nav{display:none}h2{break-after:avoid}img,table{break-inside:avoid}}</style></head><body><main><nav><a href="../index.html">项目首页</a><a href="../reports/index.html">分析报告</a><a href="数据分析过程.html">分析过程</a></nav><h1>项目讲解要点</h1><p>以下从业务问题、技术实现和结果边界三个角度，说明项目中的主要分析选择。</p><ol><li>为什么做这个项目：从历史行为中定位时段特征、活动日差异及再次购买行为。</li><li>数据如何处理：原文件只读；格式与取值校验；小时派生；重复记录无法可靠删除；全量SQL聚合。</li><li>PV为什么只计算行为1：其他行为不是页面浏览；全部行为量另算。</li><li>为什么购买次数不是订单数：缺订单ID，同一订单可能产生多条商品行为。</li><li>为什么分别统计次数比与路径：不同用户、不同商品、非顺序行为的次数比，需要与同用户商品的顺序路径区分。</li><li>路径怎么做：同用户商品聚合首次浏览、首次意向与最后购买，要求严格跨小时，并说明保守规则及删失。</li><li>双十二是否证明促销有效：不能；缺少对照与费用信息，只观察同期差异。</li><li>复购如何定义：不同自然日有购买的样本用户，不是同商品重复购买，也不是留存率。</li><li>如何推动实际行动：提出触达实验，固定跟踪窗口、留出组和成本护栏。</li><li>下一步：补金额、订单、曝光、库存与退款数据；完善固定窗口路径和删失处理。</li></ol></main></body></html>

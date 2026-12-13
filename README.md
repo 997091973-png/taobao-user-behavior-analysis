@@ -7,7 +7,7 @@
 ## 项目成果
 
 - [分析报告](reports/调查分析报告.md)：业务背景、核心发现、6张图表与运营建议。
-- [网页报告](reports/index.html)：本地浏览器打开即可阅读，支持打印。
+- [网页报告](reports/index.html)：下载项目后可本地阅读，支持打印；GitHub仓库页面中可直接阅读上方Markdown分析报告。
 - [数据分析过程](docs/数据分析过程.md)：问题拆解、数据检查、处理规则、关键SQL与结果验证。
 - [核心SQL](docs/核心SQL.sql)与[分析代码](src/analyze.py)：查看指标的具体实现。
 
@@ -54,10 +54,28 @@ python src/analyze.py --input "../user_action (1).csv"
 
 输入路径可替换为同结构CSV的位置。程序只读输入文件，读取前后比较SHA-256；生成的中间数据库位于 `.cache/`，报告与汇总结果分别写入 `reports/` 和 `outputs/`。再次运行会覆盖生成结果，不改动原始CSV。
 
+报告模板针对本次历史样本，输入需要包含2014-12-12、至少一个对比日期，以及浏览、购买和跨日购买记录。它并非面向任意数据集的通用报告生成器。输入文件应位于生成目录以外。
+
+需要隔离保存派生结果时，可增加 `--output-dir "其他输出路径"`。该选项主要用于测试与独立运行；完整网站的附录说明来自本仓库的README和docs文件。
+
+## 结果验证与测试
+
+无需原始数据即可运行：
+
+```powershell
+python -m unittest discover -s tests -v
+python src/verify_project.py
+```
+
+测试使用合成行为，核对重复记录处理、同小时顺序、跨日购买、无效数据和异常输入。结果校验核对已保存汇总表、网页链接与SVG格式。GitHub Actions已配置Python 3.10和3.12自动检查；全量原始数据分析需另行提供CSV。
+
+只更新网页呈现、无需重新分析时运行 `python src/render_site.py`。入口为项目根目录的 `index.html`，网页报告与附录之间可直接导航。
+
 ## 项目结构
 
 ```text
 src/                  分析、校验及报告生成代码
+tests/                基于合成数据的业务规则测试
 reports/              Markdown报告、网页报告与6张SVG图表
 outputs/              聚合CSV、数据摘要和校验结果
 docs/                 分析过程、核心SQL与方法说明

@@ -1,0 +1,40 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>数据分析过程</title><style>body{font:16px/1.85 system-ui,"Microsoft YaHei",sans-serif;color:#243445;background:#eef2f6;margin:0}
+main{max-width:1050px;margin:32px auto;background:white;padding:40px 48px;border-top:6px solid #176b87}
+h1,h2{color:#12546c}h1{font-size:32px}h2{border-bottom:2px solid #dfe9ed;padding-top:24px}
+a{color:#176b87}nav{display:flex;gap:24px;flex-wrap:wrap;border-bottom:1px solid #dbe3e9;padding-bottom:16px}
+img{width:100%;height:auto}code{font-size:14px;background:#f1f5f8;padding:2px 4px}
+pre{background:#f1f5f8;padding:20px;overflow:auto;line-height:1.55}pre code{padding:0}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:10px;border:1px solid #dbe3e9;text-align:left}
+th{background:#edf4f7}.table{overflow:auto}li{margin:6px 0}
+@media(max-width:700px){main{padding:20px;margin:0}h1{font-size:26px}}
+@media print{body{background:white}main{margin:0;padding:0;border:0}nav{display:none}h2{break-after:avoid}img,table{break-inside:avoid}}</style></head><body><main><nav><a href="../index.html">项目首页</a><a href="../reports/index.html">分析报告</a><a href="数据分析过程.html">分析过程</a></nav><h1>数据分析过程</h1><p>本项目从电商运营问题出发，使用Python读取与校验CSV，以SQLite完成全量统计，再将结果整理为汇总表、图表和业务建议。以下展示实际处理步骤及其依据。</p><h2>1. 将业务问题拆解为可计算指标</h2><div class="table"><table><tr><th>业务问题</th><th>分析方法</th><th>主要产出</th></tr><tr><td>用户何时最活跃？</td><td>按自然日、钟点统计浏览量与活跃用户</td><td>每日与小时流量曲线</td></tr><tr><td>双十二与其他日期有何差异？</td><td>活动日与其余30天日均比较</td><td>浏览量、购买记录、购买用户占比</td></tr><tr><td>浏览与购买如何关联？</td><td>按同用户同商品识别跨小时行为顺序</td><td>可观察路径组合数</td></tr><tr><td>用户是否在不同日期再次购买？</td><td>用户购买日去重、分组计数、相邻日期差</td><td>跨日购买比例与间隔分布</td></tr><tr><td>哪些类目值得进一步诊断？</td><td>按类目聚合购买记录与购买用户</td><td>购买记录量前十类目</td></tr></table></div><p>项目将“记录量”“去重用户数”“同用户商品组合数”分别统计，避免混用分母。</p><h2>2. 理解数据并检查质量</h2><p>输入为 <code>user_action (1).csv</code>，包含用户ID、商品ID、行为类型、类目ID和小时级时间五个字段。文件逐行读取，以50,000条为一批写入派生数据库，无需将全量数据一次载入Python内存。</p><p>检查顺序为：字段结构 → 缺失或多余字段 → 标识与行为取值 → 时间格式 → 记录数量。</p><div class="table"><table><tr><th>检查项</th><th>实际结果</th><th>处理方式</th></tr><tr><td>读取记录</td><td>12,256,906条</td><td>全量分析</td></tr><tr><td>无效记录</td><td>0条</td><td>无需剔除</td></tr><tr><td>样本用户</td><td>10,000人</td><td>按用户ID去重统计</td></tr><tr><td>五字段完全相同的额外记录</td><td>6,043,527条</td><td>主分析保留，另做敏感性比较</td></tr><tr><td>时间范围</td><td>2014-11-18 00至2014-12-18 23</td><td>派生自然日与小时</td></tr></table></div><p>完全相同的记录可能来自同小时重复操作，也可能来自重复采集；缺少事件ID，无法可靠区分。因此不直接删除，而是提供两种统计口径。</p><h2>3. 生成分析字段与中间表</h2><p>Python在校验时间后派生 <code>date</code> 与 <code>hour</code>，建立SQLite的 <code>events</code> 表：</p><div class="table"><table><tr><th>原字段</th><th>派生表字段</th><th>用途</th></tr><tr><td>user_id、item_id</td><td>user_id、item_id</td><td>用户去重与用户商品路径</td></tr><tr><td>behavior_type</td><td>behavior</td><td>区分浏览、收藏、加购和购买</td></tr><tr><td>item_category</td><td>category</td><td>类目分析</td></tr><tr><td>time</td><td>time、date、hour</td><td>跨小时排序、日级统计与时段分析</td></tr></table></div><p>标识字段以整数存储，只用于标识与分组。CSV只读；时间拆分、去重比较及其他计算均在派生数据中完成。</p><h2>4. 计算流量与活动日差异</h2><p>首先按日期分组，计算浏览量、活跃用户、购买记录与购买用户：</p><pre><code>SELECT date,
+       SUM(behavior = 1) AS pv,
+       COUNT(DISTINCT user_id) AS active_users,
+       SUM(behavior = 4) AS purchases,
+       COUNT(DISTINCT CASE WHEN behavior = 4 THEN user_id END) AS buyers
+FROM events
+GROUP BY date
+ORDER BY date;</code></pre><p>再由汇总结果计算：</p><ul><li>购买用户渗透率 = 当日购买用户 / 当日活跃用户。</li><li>活动日相对增幅 = 活动日指标 / 其余30天指标的算术日均值 − 1。</li><li>人均购买记录 = 当日购买记录 / 活跃用户，或 / 购买用户。</li></ul><p>双十二浏览量为641,507次，相对其余日期日均高76.4%；购买记录15,251条，高335.9%；购买用户渗透率为50.48%。这里比较的是历史观察差异，未估计促销的因果增量。</p><p>将同样的分组方法应用到 <code>hour</code> 字段，得到全观察窗按钟点汇总的浏览量；21:00–21:59为峰值，共1,030,483次。</p><p>对应数据：<a href="../outputs/daily.csv">daily.csv</a>、<a href="../outputs/hourly.csv">hourly.csv</a>。</p><h2>5. 区分行为次数与购买路径</h2><p>浏览、收藏、加购、购买的记录量可用于描述行为结构，但记录次数比未关联同一用户、同一商品及行为顺序。因此进一步按 <code>user_id, item_id</code> 分组，识别同一组合的首次浏览与最后购买：</p><pre><code>WITH pairs AS (
+    SELECT user_id, item_id,
+           MIN(CASE WHEN behavior = 1 THEN time END) AS first_view,
+           MAX(CASE WHEN behavior = 4 THEN time END) AS last_buy
+    FROM events
+    GROUP BY user_id, item_id
+)
+SELECT SUM(first_view IS NOT NULL) AS viewed_pairs,
+       SUM(first_view IS NOT NULL AND last_buy &gt; first_view) AS later_bought_pairs
+FROM pairs;</code></pre><p>浏览过的用户商品组合为4,677,501个，其中54,305个在更晚小时存在购买记录，占1.16%。进一步加入首次收藏或加购时间，满足“首次浏览 &lt; 首次意向 &lt; 最后购买”的组合为6,673个。</p><p>路径采用严格跨小时顺序，同小时内行为不排序；未设置固定跟踪窗口，接近观察窗末尾的浏览跟踪时间较短。因此该比例用于描述可观察关联，不作为标准转化率。</p><p>对应数据：<a href="../outputs/observable_paths.csv">observable_paths.csv</a>。</p><h2>6. 分析跨日购买与购买间隔</h2><p>先按用户计算购买记录数和不同购买日期数。购买用户共8,886人，其中7,746人在至少两个自然日购买，比例为87.17%。此处描述平台样本内跨日购买，不代表同一商品复购。</p><p>计算间隔时，先对“用户、购买日期”去重，再用窗口函数获取上一购买日期：</p><pre><code>WITH days AS (
+    SELECT DISTINCT user_id, date
+    FROM events
+    WHERE behavior = 4
+), diffs AS (
+    SELECT julianday(date) - julianday(
+        LAG(date) OVER (PARTITION BY user_id ORDER BY date)
+    ) AS gap_days
+    FROM days
+)
+SELECT CAST(gap_days AS INTEGER) AS gap_days, COUNT(*) AS intervals
+FROM diffs
+WHERE gap_days IS NOT NULL
+GROUP BY gap_days
+ORDER BY gap_days;</code></pre><p>得到40,315个相邻购买日间隔，平均3.73天，5天以内占79.72%。每个间隔等权，购买频繁的用户贡献更多间隔；较长间隔可能因观察窗有限而未被完整记录。</p><p>对应数据：<a href="../outputs/purchase_frequency.csv">purchase_frequency.csv</a>、<a href="../outputs/repurchase_intervals.csv">repurchase_intervals.csv</a>。</p><h2>7. 比较商品类目</h2><p>按 <code>category</code> 分组，分别统计浏览记录、购买记录和去重购买用户，并按购买记录降序排序。前十类目合计占购买记录的11.16%，其中类目6344的购买记录最多，为2,208条。</p><p>类目ID为匿名标识，排序用于确定进一步诊断对象。后续需结合曝光、价格、库存与利润，再判断经营优先级。</p><p>对应数据：<a href="../outputs/category_top20.csv">category_top20.csv</a>。</p><h2>8. 验证稳定性并形成建议</h2><p>使用8项自动校验核对原文件指纹、记录总数、不同聚合维度、路径边界与购买间隔数量，全部通过。随后对五字段完全相同的记录仅保留一条，再计算日级指标：</p><div class="table"><table><tr><th>比较口径</th><th>双十二浏览量相对其余日均增幅</th><th>双十二购买记录相对其余日均增幅</th></tr><tr><td>保留全部行为记录</td><td>76.41%</td><td>335.93%</td></tr><tr><td>五字段完全相同记录仅保留一条</td><td>70.93%</td><td>348.20%</td></tr></table></div><p>两种口径均观察到活动日明显高于其他日期日均，但记录绝对数量存在差异。去重用户、用户商品路径和购买日期指标不受这些完全相同记录影响。</p><p>据此提出触达时段、活动留出组、分组召回和类目诊断四类建议，并在报告中列出待验证指标及成本、体验护栏。建议尚未实施，后续以实验评估业务效果。</p><p>复核入口：<a href="../outputs/validation.json">校验记录</a>、<a href="重复记录敏感性分析.html">敏感性分析</a>、<a href="../reports/index.html">完整报告</a>。</p></main></body></html>

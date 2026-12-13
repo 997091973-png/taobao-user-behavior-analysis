@@ -23,14 +23,20 @@ def sha256(path):
 
 
 def main():
+    global ROOT
     parser = argparse.ArgumentParser()
     parser.add_argument('--input', type=Path, required=True)
+    parser.add_argument('--output-dir', type=Path, default=ROOT,
+                        help='Directory for derived outputs (default: project root)')
     args = parser.parse_args()
+    ROOT = args.output_dir.resolve()
     source = args.input.resolve()
     if not source.is_file():
         raise FileNotFoundError(source)
+    if any(source.is_relative_to(ROOT / name) for name in ('.cache', 'outputs', 'reports', 'docs')):
+        raise ValueError('Input CSV must be outside generated output directories to preserve the source.')
     cache = ROOT / '.cache'
-    cache.mkdir(exist_ok=True)
+    cache.mkdir(exist_ok=True, parents=True)
     for folder in ['outputs', 'reports/figures', 'docs']:
         (ROOT / folder).mkdir(exist_ok=True, parents=True)
     original_hash = sha256(source)
@@ -43,6 +49,7 @@ def main():
     rows = invalid = 0
     invalid_reasons = {}
     batch = []
+    times = {}
     with source.open(encoding='utf-8-sig', newline='') as stream:
         reader = csv.DictReader(stream)
         required = ['user_id', 'item_id', 'behavior_type', 'item_category', 'time']
@@ -61,13 +68,15 @@ def main():
                     if dt.strftime('%Y-%m-%d %H') != t:
                         raise ValueError('noncanonical_time')
                     times[t] = (t[:10], dt.hour)
-                if min(u, i, c) <= 0 or b not in (1, 2, 3, 4):
+                if min(u, i, c) <= 0 or max(u, i, c) > 2**63 - 1 or b not in (1, 2, 3, 4):
                     raise ValueError('invalid_id_or_behavior')
                 date, hour = times[t]
                 batch.append((u, i, b, c, t, date, hour))
             except (ValueError, TypeError) as error:
                 invalid += 1
-                reason = str(error).split(':')[0]
+                reason = str(error)
+                if reason not in ('missing_or_extra_field', 'noncanonical_time', 'invalid_id_or_behavior'):
+                    reason = 'invalid_numeric_or_time_format'
                 invalid_reasons[reason] = invalid_reasons.get(reason, 0) + 1
             if len(batch) >= 50000:
                 con.executemany('INSERT INTO events VALUES(?,?,?,?,?,?,?)', batch)
@@ -90,12 +99,16 @@ def main():
         return data
 
     overview = query('SELECT COUNT(*) records, COUNT(DISTINCT user_id) users, COUNT(DISTINCT item_id) items, COUNT(DISTINCT category) categories, MIN(time) start, MAX(time) end FROM events')[0]
+    if not overview['records']:
+        raise ValueError('No valid records after validation; check the input schema and values.')
     behavior = export('behavior', query('SELECT behavior,COUNT(*) events,COUNT(DISTINCT user_id) users FROM events GROUP BY behavior'))
     daily_sql = '''SELECT date,COUNT(*) events,COUNT(DISTINCT user_id) active_users,
         SUM(behavior=1) pv,COUNT(DISTINCT CASE WHEN behavior=1 THEN user_id END) browse_users,
         SUM(behavior=4) purchases,COUNT(DISTINCT CASE WHEN behavior=4 THEN user_id END) buyers,
         SUM(behavior IN (2,3)) intent_events FROM events GROUP BY date ORDER BY date'''
     daily = query(daily_sql)
+    if not any(day['date'] == '2014-12-12' for day in daily) or len(daily) < 2:
+        raise ValueError('This report requires 2014-12-12 and at least one baseline date.')
     for day in daily:
         day['buyer_rate'] = day['buyers'] / day['active_users']
         day['purchases_per_active'] = day['purchases'] / day['active_users']
@@ -115,7 +128,9 @@ def main():
         diffs AS (SELECT julianday(date)-julianday(LAG(date) OVER(PARTITION BY user_id ORDER BY date)) gap FROM days)
         SELECT CAST(gap AS INTEGER) gap_days,COUNT(*) intervals FROM diffs WHERE gap IS NOT NULL GROUP BY gap ORDER BY gap''')
     export('repurchase_intervals', gaps)
-    categories = query('SELECT category,SUM(behavior=1) pv,SUM(behavior=4) purchases,COUNT(DISTINCT CASE WHEN behavior=4 THEN user_id END) buyers FROM events GROUP BY category ORDER BY purchases DESC')
+    if not users or not gaps or not any(x['behavior'] == 1 for x in behavior):
+        raise ValueError('This report requires browsing, purchases and a cross-day repeat purchase.')
+    categories = query('SELECT category,SUM(behavior=1) pv,SUM(behavior=4) purchases,COUNT(DISTINCT CASE WHEN behavior=4 THEN user_id END) buyers FROM events GROUP BY category ORDER BY purchases DESC,category ASC')
     export('category_top20', categories[:20])
     print('Checking duplicate records and observable paths', flush=True)
     duplicates = query('SELECT SUM(n-1) extra FROM (SELECT COUNT(*) n FROM events GROUP BY user_id,item_id,behavior,category,time HAVING COUNT(*)>1)')[0]['extra'] or 0
@@ -125,9 +140,9 @@ def main():
         MIN(CASE WHEN behavior IN (2,3) THEN time END) first_intent,
         MAX(CASE WHEN behavior=4 THEN time END) last_buy
         FROM events GROUP BY user_id,item_id)
-        SELECT SUM(first_view IS NOT NULL) viewed_pairs,
-        SUM(first_view IS NOT NULL AND last_buy>first_view) later_bought_pairs,
-        SUM(first_intent>first_view AND last_buy>first_intent) ordered_three_stage_pairs
+        SELECT COALESCE(SUM(first_view IS NOT NULL),0) viewed_pairs,
+        COALESCE(SUM(first_view IS NOT NULL AND last_buy>first_view),0) later_bought_pairs,
+        COALESCE(SUM(first_intent>first_view AND last_buy>first_intent),0) ordered_three_stage_pairs
         FROM pairs''')[0]
     export('observable_paths', [paths])
     final_hash = sha256(source)
@@ -155,11 +170,13 @@ def main():
     build_report(overview, behavior, daily, hourly, promo_hour, users, gaps, categories, paths, manifest)
     con.close()
     from sensitivity import run
-    run()
+    run(ROOT)
+    from render_site import render_all
+    render_all(ROOT)
     print(json.dumps({'overview': overview, 'checks': checks}, ensure_ascii=False), flush=True)
 
 
-def chart(filename, title, labels, series):
+def chart(filename, title, labels, series, kind='line'):
     colors = ['#176b87', '#d85b32']
     width, height = 960, 350
     maximum = max(max(values) for _, values in series) or 1
@@ -168,11 +185,19 @@ def chart(filename, title, labels, series):
         y = 280 - step * 55
         parts.append(f'<path d="M65 {y}H930" stroke="#e5e9ee"/><text x="5" y="{y+4}">{maximum*step/4:,.0f}</text>')
     for index, (name, values) in enumerate(series):
-        points = ' '.join(f'{65+i*865/max(1,len(values)-1):.1f},{280-v/maximum*220:.1f}' for i,v in enumerate(values))
-        parts.append(f'<polyline points="{points}" fill="none" stroke="{colors[index]}" stroke-width="2.5"/><text x="{65+index*330}" y="340" fill="{colors[index]}">{html.escape(name)}</text>')
+        if kind == 'bar':
+            spacing = 865 / len(values)
+            for i, value in enumerate(values):
+                bar_height = value / maximum * 220
+                parts.append(f'<rect x="{65+i*spacing+spacing*.2:.1f}" y="{280-bar_height:.1f}" width="{spacing*.6:.1f}" height="{bar_height:.1f}" fill="{colors[index]}"/>')
+        else:
+            points = ' '.join(f'{65+i*865/max(1,len(values)-1):.1f},{280-v/maximum*220:.1f}' for i,v in enumerate(values))
+            parts.append(f'<polyline points="{points}" fill="none" stroke="{colors[index]}" stroke-width="2.5"/>')
+        parts.append(f'<text x="{65+index*330}" y="340" style="fill:{colors[index]}">{html.escape(name)}</text>')
     for index, label in enumerate(labels):
         if index % max(1,len(labels)//8) == 0 or index == len(labels)-1:
-            parts.append(f'<text x="{65+index*865/max(1,len(labels)-1):.1f}" y="305" text-anchor="middle">{html.escape(str(label))}</text>')
+            x = 65+(index+.5)*865/len(labels) if kind == 'bar' else 65+index*865/max(1,len(labels)-1)
+            parts.append(f'<text x="{x:.1f}" y="305" text-anchor="middle">{html.escape(str(label))}</text>')
     parts.append('</svg>')
     (ROOT / 'reports' / 'figures' / filename).write_text(''.join(parts), encoding='utf-8')
 
@@ -187,14 +212,15 @@ def build_report(o, behavior, daily, hourly, promo_hour, users, gaps, categories
     short = sum(x['intervals'] for x in gaps if x['gap_days'] <= 5)
     weighted_gap = sum(x['gap_days'] * x['intervals'] for x in gaps) / intervals
     peak = max(hourly, key=lambda x:x['pv'])
-    counts = {x['behavior']:x['events'] for x in behavior}
+    counts = {b: 0 for b in (1, 2, 3, 4)}
+    counts.update({x['behavior']:x['events'] for x in behavior})
     top_share = sum(x['purchases'] for x in categories[:10]) / counts[4]
     chart('daily_pv.svg', '每日浏览量 PV（仅行为1）', [x['date'][5:] for x in daily], [('PV / 次', [x['pv'] for x in daily])])
     chart('daily_users.svg', '每日活跃用户与购买用户', [x['date'][5:] for x in daily], [('活跃用户 / 人', [x['active_users'] for x in daily]), ('购买用户 / 人', [x['buyers'] for x in daily])])
     chart('hourly.svg', '全观察窗按小时汇总的浏览量', [x['hour'] for x in hourly], [('PV / 次', [x['pv'] for x in hourly])])
     chart('buyer_rate.svg', '每日购买用户渗透率（%）', [x['date'][5:] for x in daily], [('购买用户 / 活跃用户 ×100', [x['buyer_rate']*100 for x in daily])])
     chart('gaps.svg', '相邻购买日间隔分布', [x['gap_days'] for x in gaps], [('间隔数量 / 个', [x['intervals'] for x in gaps])])
-    chart('categories.svg', '购买记录数前10类目（按购买数降序）', [x['category'] for x in categories[:10]], [('购买记录 / 条', [x['purchases'] for x in categories[:10]])])
+    chart('categories.svg', '购买记录数前10类目（按购买数降序）', [x['category'] for x in categories[:10]], [('购买记录 / 条', [x['purchases'] for x in categories[:10]])], kind='bar')
     lines = []
     def add(text): lines.append(text)
     add('# 淘宝用户行为分析报告')
@@ -274,6 +300,5 @@ def build_report(o, behavior, daily, hourly, promo_hour, users, gaps, categories
     (ROOT / 'reports' / 'index.html').write_text(document, encoding='utf-8')
 
 
-times = {}
 if __name__ == '__main__':
     main()

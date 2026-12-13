@@ -1,0 +1,10 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>重复记录敏感性分析</title><style>body{font:16px/1.85 system-ui,"Microsoft YaHei",sans-serif;color:#243445;background:#eef2f6;margin:0}
+main{max-width:1050px;margin:32px auto;background:white;padding:40px 48px;border-top:6px solid #176b87}
+h1,h2{color:#12546c}h1{font-size:32px}h2{border-bottom:2px solid #dfe9ed;padding-top:24px}
+a{color:#176b87}nav{display:flex;gap:24px;flex-wrap:wrap;border-bottom:1px solid #dbe3e9;padding-bottom:16px}
+img{width:100%;height:auto}code{font-size:14px;background:#f1f5f8;padding:2px 4px}
+pre{background:#f1f5f8;padding:20px;overflow:auto;line-height:1.55}pre code{padding:0}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:10px;border:1px solid #dbe3e9;text-align:left}
+th{background:#edf4f7}.table{overflow:auto}li{margin:6px 0}
+@media(max-width:700px){main{padding:20px;margin:0}h1{font-size:26px}}
+@media print{body{background:white}main{margin:0;padding:0;border:0}nav{display:none}h2{break-after:avoid}img,table{break-inside:avoid}}</style></head><body><main><nav><a href="../index.html">项目首页</a><a href="../reports/index.html">分析报告</a><a href="数据分析过程.html">分析过程</a></nav><h1>重复记录敏感性分析</h1><p>此处去重仅为替代统计口径，不修改原始数据，也不主张完全相同记录均为错误。</p><div class="table"><table><tr><th>口径</th><th>总记录</th><th>总PV</th><th>总购买记录</th><th>双十二PV相对其余日均增幅</th><th>双十二购买记录相对其余日均增幅</th></tr><tr><td>保留全部行为</td><td>12,256,906</td><td>11,550,581</td><td>120,205</td><td>76.41%</td><td>335.93%</td></tr><tr><td>五字段完全相同记录仅保留一条</td><td>6,213,379</td><td>5,535,879</td><td>106,678</td><td>70.93%</td><td>348.20%</td></tr></table></div><p>按周期去重用户、用户商品路径及去重购买日的计算不受完全相同五字段记录影响；行为次数、行为次数比及人均记录会变化。</p><p>两种口径仅检验对重复记录处理规则的敏感性，不构成置信区间，也不能用于确认真实事件数量。完整逐日替代口径见 <code>outputs/deduplicated_daily.csv</code>。</p></main></body></html>

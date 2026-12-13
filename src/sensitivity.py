@@ -6,8 +6,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run():
-    con = sqlite3.connect(ROOT / '.cache' / 'analysis.sqlite')
+def run(root=None):
+    root = Path(root) if root is not None else ROOT
+    con = sqlite3.connect(root / '.cache' / 'analysis.sqlite')
     sql = '''WITH unique_events AS (
         SELECT user_id,item_id,behavior,category,time,date FROM events
         GROUP BY user_id,item_id,behavior,category,time
@@ -16,11 +17,11 @@ def run():
     cur = con.execute(sql)
     rows = [dict(zip([x[0] for x in cur.description], row)) for row in cur]
     con.close()
-    with (ROOT / 'outputs' / 'deduplicated_daily.csv').open('w', encoding='utf-8-sig', newline='') as f:
+    with (root / 'outputs' / 'deduplicated_daily.csv').open('w', encoding='utf-8-sig', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    with (ROOT / 'outputs' / 'daily.csv').open(encoding='utf-8-sig') as f:
+    with (root / 'outputs' / 'daily.csv').open(encoding='utf-8-sig') as f:
         raw = list(csv.DictReader(f))
     scenarios = [('保留全部行为', raw), ('五字段完全相同记录仅保留一条', rows)]
     lines = ['# 重复记录敏感性分析',
@@ -35,7 +36,7 @@ def run():
         lines.append(f"| {name} | {sum(int(x['events']) for x in data):,} | {sum(int(x['pv']) for x in data):,} | {sum(int(x['purchases']) for x in data):,} | {pv_change:.2%} | {buy_change:.2%} |")
     lines += ['', '按周期去重用户、用户商品路径及去重购买日的计算不受完全相同五字段记录影响；行为次数、行为次数比及人均记录会变化。',
         '两种口径仅检验对重复记录处理规则的敏感性，不构成置信区间，也不能用于确认真实事件数量。完整逐日替代口径见 `outputs/deduplicated_daily.csv`。']
-    (ROOT / 'docs' / '重复记录敏感性分析.md').write_text('\n\n'.join(lines[:2])+'\n\n'+'\n'.join(lines[2:]), encoding='utf-8')
+    (root / 'docs' / '重复记录敏感性分析.md').write_text('\n\n'.join(lines[:2])+'\n\n'+'\n'.join(lines[2:]), encoding='utf-8')
     print('\n'.join(lines), flush=True)
 
 
