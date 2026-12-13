@@ -5,6 +5,7 @@ import hashlib
 import html
 import json
 import platform
+import re
 import sqlite3
 import statistics
 from datetime import datetime
@@ -153,6 +154,8 @@ def main():
     (ROOT / 'outputs' / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')
     build_report(overview, behavior, daily, hourly, promo_hour, users, gaps, categories, paths, manifest)
     con.close()
+    from sensitivity import run
+    run()
     print(json.dumps({'overview': overview, 'checks': checks}, ensure_ascii=False), flush=True)
 
 
@@ -232,11 +235,18 @@ def build_report(o, behavior, daily, hourly, promo_hour, users, gaps, categories
     add('| 观察证据 | 待验证动作 | 评估指标与护栏 |\n|---|---|---|\n| 晚间存在浏览高峰 | 随机分组比较高峰前与现有时段触达 | 固定7天同商品购买用户转化；退订率、投诉率 |\n| 双十二购买渗透率变化 | 后续活动设随机留出组，比较增量 | 同窗购买用户比例、增量毛利；退款率与优惠成本 |\n| 跨日购买间隔集中 | 在不同间隔节点随机分配召回或不触达 | 7天新增购买用户、净增购买；触达成本 |\n| 部分类目购买记录较多 | 联合曝光、库存、利润数据诊断 | 曝光到购买用户转化、缺货率、毛利 |')
     add('上述均为建议实验，未实施，未宣称带来业务提升。历史样本与当前平台存在时间差，结果不推广为当前淘宝整体状况。')
     add('## 九、复现、参考与评审状态')
+    add('重复记录的替代口径对比见 [重复记录敏感性分析](../docs/重复记录敏感性分析.md)。去重操作仅作用于派生查询，不修改原文件。')
     add('使用 Python 标准库 CSV + SQLite 全量计算；运行命令见 README。所有图表由聚合表生成，报告数据来自本次运行。参考用户提供的《粘贴的文本 (1)(1).txt》的章节主线，未复制其解释或沿用其数值。参考文本所列外部文章未独立查阅。附件目录截图因当前访问失败未能核对，目录采用下列可复现项目结构；发布前需补核。')
     add(f"自动校验 {sum(manifest['checks'].values())}/{len(manifest['checks'])} 项通过。当前仅达到本地可评审状态，尚不标记可上传成品；还需用户审阅结论、核对参考截图、确认来源许可与实际掌握程度后决定发布。")
     markdown = '\n\n'.join(lines)+'\n'
     (ROOT / 'reports' / '调查分析报告.md').write_text(markdown, encoding='utf-8')
     # Small deterministic Markdown renderer for the report's controlled subset.
+    def inline(text):
+        text = html.escape(text)
+        text = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', text)
+        text = re.sub(r'`([^`]+)`', r'<code>\1</code>', text)
+        return re.sub(r'\[([^]]+)\]\(([^)]+)\)', r'<a href="\2">\1</a>', text)
+
     parts = []
     for block in lines:
         if block.startswith('#'):
@@ -248,14 +258,13 @@ def build_report(o, behavior, daily, hourly, promo_hour, users, gaps, categories
             for n,row in enumerate(rows):
                 if n==1: continue
                 tag = 'th' if n==0 else 'td'
-                parts.append('<tr>'+''.join(f'<{tag}>{html.escape(cell.strip())}</{tag}>' for cell in row.strip('|').split('|'))+'</tr>')
+                parts.append('<tr>'+''.join(f'<{tag}>{inline(cell.strip())}</{tag}>' for cell in row.strip('|').split('|'))+'</tr>')
             parts.append('</table></div>')
         elif block.startswith('!['):
-            import re
             for alt,path in re.findall(r'!\[(.*?)\]\((.*?)\)', block):
                 parts.append(f'<img alt="{html.escape(alt)}" src="{path}">')
         else:
-            parts.append('<p>'+html.escape(block).replace('\n','<br>')+'</p>')
+            parts.append('<p>'+inline(block).replace('\n','<br>')+'</p>')
     document = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>淘宝用户行为调查分析报告</title><style>body{font:16px/1.85 system-ui,"Microsoft YaHei",sans-serif;color:#243445;background:#eef2f6;margin:0}main{max-width:1050px;margin:32px auto;background:white;padding:48px}h1,h2{color:#12546c}h2{border-bottom:2px solid #dfe9ed;padding-top:24px}img{width:100%;height:auto}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:10px;border:1px solid #dbe3e9;text-align:left}th{background:#edf4f7}.table{overflow:auto}@media(max-width:700px){main{padding:20px;margin:0}}@media print{main{margin:0;padding:0}h2{break-after:avoid}img,table{break-inside:avoid}}</style><main>'+''.join(parts)+'</main></html>'
     (ROOT / 'reports' / 'index.html').write_text(document, encoding='utf-8')
 

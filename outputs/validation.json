@@ -1,0 +1,22 @@
+{
+  "input_name": "user_action (1).csv",
+  "input_bytes": 492264642,
+  "sha256_before": "38dc4cac572fba0bf460cf7bbb2a065109b2d12f14ab8555a1516c2dc81f74a5",
+  "sha256_after": "38dc4cac572fba0bf460cf7bbb2a065109b2d12f14ab8555a1516c2dc81f74a5",
+  "python": "3.12.6",
+  "sqlite": "3.45.3",
+  "rows_read": 12256906,
+  "invalid_rows": 0,
+  "invalid_reasons": {},
+  "identical_extra_rows_retained": 6043527,
+  "checks": {
+    "input_unchanged": true,
+    "row_accounting": true,
+    "daily_reconciles": true,
+    "behavior_reconciles": true,
+    "hourly_reconciles": true,
+    "purchase_reconciles": true,
+    "path_bounds": true,
+    "interval_reconciles": true
+  }
+}
