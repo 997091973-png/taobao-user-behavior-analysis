@@ -1,0 +1,7 @@
+.cache/
+__pycache__/
+*.csv
+*.db
+*.sqlite
+*.zip
+!outputs/*.csv
